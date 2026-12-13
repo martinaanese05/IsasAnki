@@ -175,13 +175,14 @@ function flip() {
   el.innerHTML = `${esc(cur.q).replace(/\n/g, '<br>')}${imgTag(cur.imgQ)}<hr><b>${esc(cur.a).replace(/\n/g, '<br>')}</b>${imgTag(cur.imgA)}${cur.x ? `<div class="x">${esc(cur.x)}</div>` : ''}`;
   fillImgs(); }, 240); setTimeout(() => el.classList.remove('flip'), 520);
   if (mode === 'practice') { document.getElementById('btns').innerHTML =
-    `<button class="g0" onclick="grade(0)">Again<small>see it again</small></button><span></span><span></span><button class="g2" onclick="grade(2)">Got it<small>next card</small></button>`; return; }
+    [['Again', 'in 3 cards'], ['Hard', 'in 8 cards'], ['Good', 'done'], ['Easy', 'done']].map(([t, l], g) =>
+    `<button class="g${g}" onclick="grade(${g})">${t}<small>${l}</small></button>`).join(''); return; }
   document.getElementById('btns').innerHTML = ['Again', 'Hard', 'Good', 'Easy'].map((t, g) =>
     `<button class="g${g}" onclick="grade(${g})">${t}<small>${label(cur, g)}</small></button>`).join('');
 }
 async function grade(g) {
   if (mode === 'practice') {
-    const id = practiceQ.shift(); if (g === 0) practiceQ.splice(Math.min(practiceQ.length, 4), 0, id); // comes back a few cards later
+    const id = practiceQ.shift(); if (g < 2) practiceQ.splice(Math.min(practiceQ.length, g === 0 ? 3 : 8), 0, id); // Again/Hard come back later in the session
     const rev = { id: crypto.randomUUID(), card: cur.id, t: now(), g, s: 'practice', ivl: cur.ivl, deck: cur.deck, _dirty: 1 };
     R.push(rev); await put('revs', rev); later(); return study();
   }
