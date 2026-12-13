@@ -10,7 +10,7 @@ const SEP = '::';
 
 // ---------- local database ----------
 const dbp = new Promise((res, rej) => {
-  const r = indexedDB.open('isasanki', 2);
+  const r = indexedDB.open(window.DB_NAME || 'isasanki', 2);
   r.onupgradeneeded = () => { const d = r.result, have = [...d.objectStoreNames];
     if (!have.includes('cards')) d.createObjectStore('cards', { keyPath: 'id' });
     if (!have.includes('imgs')) d.createObjectStore('imgs');
@@ -34,7 +34,7 @@ const putMany = (st, list) => tx(st, 'readwrite', s => { list.forEach(x => s.put
 
 let C = [], R = [], user = null, view = '', cur = null, shown = false;
 let settings = { newPerDay: 20 };
-let sel = new Set(JSON.parse(localStorage.getItem('sel') || '[]'));
+let sel = new Set(JSON.parse(localStorage.getItem((window.DB_NAME || '') + 'sel') || '[]'));
 const live = () => C.filter(c => !c.deleted);
 const later = () => { clearTimeout(later.t); later.t = setTimeout(sync, 1500); };
 const fix = c => { // fill defaults (also upgrades cards from the first test version)
@@ -122,7 +122,7 @@ function home() {
   <div class="panel"><ul class="tree">${t || '<li class="soft">No cards yet. Add one, or import from Anki in More.</li>'}</ul></div>`;
 }
 function toggle(el) { const p = el.dataset.p; el.checked ? sel.add(p) : sel.delete(p); keepSel(); home(); }
-const keepSel = () => localStorage.setItem('sel', JSON.stringify([...sel]));
+const keepSel = () => localStorage.setItem((window.DB_NAME || '') + 'sel', JSON.stringify([...sel]));
 
 // ---------- study ----------
 function nextCard() {
@@ -284,7 +284,7 @@ function stats() {
   // retention per week (review cards answered not-Again)
   const ret = Array.from({ length: 8 }, (_, i) => { const end = dayStart() + DAY - i * 7 * DAY, from = end - 7 * DAY;
     const rs = R.filter(r => r.t >= from && r.t < end && r.s === 'review'); return [from, rs.length, rs.filter(r => r.g > 0).length]; }).reverse();
-  const retBars = ret.map(([d, n, ok]) => `<div class="row"><span>wk of ${new Date(d).getDate()}/${new Date(d).getMonth() + 1}</span>
+  const retBars = ret.map(([d, n, ok]) => `<div class="row"><span>${new Date(d).getDate()}/${new Date(d).getMonth() + 1}</span>
     ${n ? `<div class="bar" style="width:${ok / n * 70}%;background:var(--good)"></div><span>${Math.round(ok / n * 100)}% of ${n}</span>` : '<small>no reviews</small>'}</div>`).join('');
   // answer buttons, last 30 days
   const r30 = R.filter(r => r.t >= dayStart() - 29 * DAY), btn = [0, 1, 2, 3].map(g => r30.filter(r => r.g === g).length);
@@ -301,7 +301,7 @@ function stats() {
   <div class="panel"><h4 style="margin-top:0">Consistency</h4><small>Last ${weeks} weeks · ${R.length} reviews in total</small><div style="margin-top:10px">${heat}</div></div>
   <div class="panel">
   <h4 style="margin-top:0">Reviews per day</h4><small>Last 30 days</small>${bars}</div><div class="panel">
-  <h4 style="margin-top:0">Remembered</h4><small>Review cards not marked Again, per week</small>${retBars}</div><div class="panel">
+  <h4 style="margin-top:0">Remembered</h4><small>Review cards not marked Again, per week (week starting)</small>${retBars}</div><div class="panel">
   <h4 style="margin-top:0">Answer buttons</h4><small>Last 30 days</small>${btnRows}</div><div class="panel">
   <h4 style="margin-top:0">Cards</h4><ul>${mat}</ul></div><div class="panel"><h4 style="margin-top:0">Coming up</h4><p><small>${fc.map((n, i) => `${i === 0 ? 'today' : i === 1 ? 'tomorrow' : 'in ' + i + 'd'}: ${n}`).join(' · ')}</small></p></div>`;
 }

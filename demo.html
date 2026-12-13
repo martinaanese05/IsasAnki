@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="IsasAnki">
+<meta name="theme-color" content="#f7f2ea">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-192.png">
+<title>IsasAnki demo</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;1,500&family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600&display=swap" rel="stylesheet">
+<script>
+// Theme follows the day: morning blush, day matcha, golden-hour latte, night espresso. Override in More → Appearance.
+function applyTheme() {
+  const mode = localStorage.getItem('theme') || 'auto', h = new Date().getHours();
+  const phase = mode === 'dark' ? 'night' : mode === 'light' ? (h >= 6 && h < 11 ? 'morning' : h >= 17 && h < 20 ? 'golden' : 'day')
+    : h >= 6 && h < 11 ? 'morning' : h >= 11 && h < 17 ? 'day' : h >= 17 && h < 20 ? 'golden' : 'night';
+  document.documentElement.dataset.phase = phase;
+  const m = document.querySelector('meta[name=theme-color]'); if (m) m.content = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim() || '#f7f2ea';
+}
+applyTheme(); setInterval(applyTheme, 60e3);
+</script>
+<style>
+:root{
+  --bg:#f7f2ea;--paper:#fffdf9;--ink:#2b2420;--soft:#8a7d73;--line:#e8dfd3;
+  --accent:#7a2434;--accent-ink:#fff;--tint:#f3e1df;
+  --again:#b5485a;--hard:#c49a7a;--good:#8fa36b;--easy:#8aa4b5;
+  --new:#7d8fa6;--lrn:#b5485a;--due:#7b9259;
+  --shadow:0 1px 2px rgba(60,40,30,.05),0 8px 24px rgba(60,40,30,.07);
+  --r:20px;--ease:cubic-bezier(.2,.8,.2,1);
+  color-scheme:light;
+}
+[data-phase=morning]{--bg:#f8efec;--tint:#f4dcd8;--accent:#a4485c}
+[data-phase=day]{--bg:#f4f2ea;--tint:#e4ead8;--accent:#6f8452}
+[data-phase=golden]{--bg:#f3e9dc;--tint:#ecd9c2;--accent:#a0673f;--paper:#fffaf3}
+[data-phase=night]{--bg:#1b1715;--paper:#26201d;--ink:#f1e8de;--soft:#a3958a;--line:#3a312c;--accent:#d79aa6;--accent-ink:#1b1715;--tint:#3a2a2b;
+  --shadow:0 1px 2px rgba(0,0,0,.3),0 10px 30px rgba(0,0,0,.35);--again:#d17a88;--hard:#c9a487;--good:#a9bd86;--easy:#9fb8c8;color-scheme:dark}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+html,body{background:var(--bg);transition:background .8s var(--ease),color .8s var(--ease)}
+body{margin:0;color:var(--ink);font:16px/1.55 "DM Sans",-apple-system,"Segoe UI",sans-serif;
+  padding:calc(env(safe-area-inset-top) + 14px) 18px calc(env(safe-area-inset-bottom) + 96px);max-width:680px;margin:auto}
+h1,h2,h3,h4{font-family:"Cormorant Garamond",Georgia,serif;font-weight:600;line-height:1.08;margin:.2em 0 .45em;letter-spacing:.2px}
+h2{font-size:34px}h3{font-size:28px}h4{font-size:21px;margin-top:1.4em}
+small,.soft{color:var(--soft);font-size:13px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+
+/* header */
+header{display:flex;justify-content:space-between;align-items:flex-end;margin-bottom:14px}
+header .brand{font-family:"Cormorant Garamond",serif;font-size:15px;letter-spacing:.35em;text-transform:uppercase;color:var(--soft)}
+header .hi{font-family:"Cormorant Garamond",serif;font-style:italic;font-size:26px;line-height:1.1}
+#st{font-size:12px;color:var(--soft)}
+
+/* view transition */
+#v.in{animation:rise .45s var(--ease)}
+@keyframes rise{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+
+/* controls */
+button,select{font:inherit;font-size:15px;color:var(--ink);background:var(--paper);border:1px solid var(--line);border-radius:999px;
+  padding:11px 18px;margin:4px 3px 4px 0;cursor:pointer;min-height:44px;
+  transition:transform .18s var(--ease),background .3s,box-shadow .3s,border-color .3s}
+button:hover{border-color:var(--soft)}
+button:active{transform:scale(.95)}
+button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+button.primary,.primary{background:var(--accent);color:var(--accent-ink);border-color:transparent;font-weight:600;box-shadow:var(--shadow)}
+textarea,input{width:100%;font:inherit;font-size:16px;color:var(--ink);background:var(--paper);border:1px solid var(--line);
+  border-radius:14px;padding:12px 14px;margin:5px 0;transition:border-color .25s,box-shadow .25s}
+textarea:focus,input:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 4px var(--tint)}
+input[type=file]{font-size:13px;padding:10px;border-style:dashed;background:transparent}
+input[type=checkbox]{appearance:none;width:22px;height:22px;margin:0 8px 0 0;padding:0;border-radius:7px;border:1.5px solid var(--soft);
+  background:var(--paper);vertical-align:-5px;display:inline-grid;place-content:center;transition:all .25s var(--ease)}
+input[type=checkbox]::after{content:"";width:10px;height:6px;border:2px solid var(--accent-ink);border-top:0;border-right:0;transform:rotate(-45deg) scale(0);transition:transform .25s var(--ease);margin-top:-2px}
+input[type=checkbox]:checked{background:var(--accent);border-color:var(--accent)}
+input[type=checkbox]:checked::after{transform:rotate(-45deg) scale(1)}
+label{cursor:pointer}
+
+/* surfaces */
+.panel{background:var(--paper);border:1px solid var(--line);border-radius:var(--r);padding:18px;box-shadow:var(--shadow);margin:12px 0}
+ul{list-style:none;padding:0;margin:0}
+ul ul{padding-left:22px;border-left:1px solid var(--line);margin-left:10px}
+li{padding:9px 0}
+.tree>li{border-bottom:1px solid var(--line)}.tree>li:last-child{border:0}
+.cnt span{font-weight:600;margin-right:6px}.cnt .n{color:var(--new)}.cnt .l{color:var(--lrn)}.cnt .d{color:var(--due)}
+.browse li{background:var(--paper);border:1px solid var(--line);border-radius:16px;padding:12px 14px;margin:8px 0;cursor:pointer;
+  transition:transform .2s var(--ease),box-shadow .3s}
+.browse li:active{transform:scale(.98)}.browse li:hover{box-shadow:var(--shadow)}
+
+/* study card */
+#card{background:var(--paper);border:1px solid var(--line);border-radius:26px;padding:34px 22px;text-align:center;
+  font-family:"Cormorant Garamond",serif;font-size:27px;line-height:1.25;min-height:220px;box-shadow:var(--shadow);cursor:pointer;
+  display:flex;flex-direction:column;justify-content:center;gap:8px;perspective:900px}
+#card small{font-family:"DM Sans",sans-serif;letter-spacing:.08em;text-transform:uppercase;font-size:11px;margin-top:10px}
+#card hr{width:40px;border:0;border-top:1px solid var(--accent);margin:16px auto}
+#card b{font-weight:600;color:var(--accent)}
+#card img{max-width:100%;max-height:320px;display:block;margin:10px auto;border-radius:14px}
+#card.flip{animation:flip .5s var(--ease)}
+@keyframes flip{0%{transform:rotateY(0)}49%{transform:rotateY(90deg)}51%{transform:rotateY(-90deg)}100%{transform:rotateY(0)}}
+.x{font-family:"DM Sans",sans-serif;font-size:15px;color:var(--soft);text-align:left;margin-top:14px;white-space:pre-wrap;border-top:1px dashed var(--line);padding-top:12px}
+#btns{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-top:14px}
+#btns button{margin:0;border-radius:18px;padding:10px 4px;font-weight:600;animation:rise .35s var(--ease) backwards}
+#btns button:nth-child(2){animation-delay:.04s}#btns button:nth-child(3){animation-delay:.08s}#btns button:nth-child(4){animation-delay:.12s}
+#btns small{display:block;font-weight:400;font-size:12px}
+.g0{border-color:var(--again)!important;color:var(--again)}.g1{border-color:var(--hard)!important;color:var(--hard)}
+.g2{border-color:var(--good)!important;color:var(--good)}.g3{border-color:var(--easy)!important;color:var(--easy)}
+.g0:active{background:var(--again);color:#fff}.g1:active{background:var(--hard);color:#fff}.g2:active{background:var(--good);color:#fff}.g3:active{background:var(--easy);color:#fff}
+li img{max-height:56px;border-radius:8px;vertical-align:middle;margin-right:8px}
+
+/* stats */
+.hero{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.hero div{background:var(--paper);border:1px solid var(--line);border-radius:18px;padding:14px;text-align:center}
+.hero b{display:block;font-family:"Cormorant Garamond",serif;font-size:42px;line-height:1;color:var(--accent)}
+.row{display:flex;gap:8px;align-items:center;font-size:12px;margin:5px 0}.row>span:first-child{width:72px;flex:none;color:var(--soft)}
+.bar{height:9px;border-radius:9px;transform-origin:left;animation:grow .9s var(--ease) backwards;min-width:3px}
+@keyframes grow{from{transform:scaleX(0)}}
+.heat{display:grid;grid-template-rows:repeat(7,13px);grid-auto-flow:column;gap:3px;overflow-x:auto}
+.heat div{width:13px;height:13px;border-radius:4px;background:var(--line);animation:pop .5s var(--ease) backwards}
+@keyframes pop{from{transform:scale(0)}}
+.flame{display:inline-block;animation:breathe 2.4s ease-in-out infinite}
+@keyframes breathe{50%{transform:scale(1.08)}}
+
+/* tab bar */
+nav{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom) + 12px);z-index:5;
+  display:flex;gap:2px;padding:6px;border-radius:999px;background:color-mix(in srgb,var(--paper) 85%,transparent);
+  backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);border:1px solid var(--line);box-shadow:var(--shadow)}
+nav button{border:0;background:transparent;margin:0;padding:6px 12px;min-height:50px;display:flex;flex-direction:column;align-items:center;gap:2px;font-size:11px;color:var(--soft)}
+nav button svg{width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+nav button.on{color:var(--accent);background:var(--tint)}
+
+/* toast */
+#toast{position:fixed;left:50%;top:calc(env(safe-area-inset-top) + 14px);transform:translate(-50%,-160%);background:var(--ink);color:var(--bg);
+  padding:10px 18px;border-radius:999px;font-size:14px;z-index:9;transition:transform .45s var(--ease);max-width:90vw}
+#toast.show{transform:translate(-50%,0)}
+</style></head><body>
+<header><div><div class="brand">IsasAnki · demo</div><div class="hi" id="hi"></div></div><span id="st"></span></header>
+<div id="v">Loading…</div>
+<nav id="nav" hidden>
+  <button data-t="home" onclick="home()"><svg viewBox="0 0 24 24"><rect x="4" y="5" width="14" height="16" rx="3"/><path d="M8 3h10a3 3 0 0 1 3 3v12"/></svg>Study</button>
+  <button data-t="edit" onclick="edit()"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></svg>Add</button>
+  <button data-t="browse" onclick="browse()"><svg viewBox="0 0 24 24"><path d="M5 6h14M5 12h14M5 18h9"/></svg>Cards</button>
+  <button data-t="stats" onclick="stats()"><svg viewBox="0 0 24 24"><path d="M5 20V11M12 20V5M19 20v-7"/></svg>Stats</button>
+  <button data-t="more" onclick="more()"><svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/></svg>More</button>
+</nav>
+<div id="toast"></div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script>window.DB_NAME = 'isasanki-demo';</script>
+<script src="config.js"></script>
+<script src="anki.js"></script>
+<script src="app.js"></script>
+<script>
+{
+  const v = document.getElementById('v');
+  // fade each new screen in and highlight its tab
+  new MutationObserver(() => {
+    v.classList.remove('in'); void v.offsetWidth; v.classList.add('in');
+    document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b.dataset.t === (view === 'study' ? 'home' : view)));
+    const h = new Date().getHours();
+    document.getElementById('hi').textContent = h < 5 ? 'Late night, Isa' : h < 12 ? 'Good morning, Isa' : h < 18 ? 'Good afternoon, Isa' : 'Good evening, Isa';
+  }).observe(v, { childList: true });
+  window.alert = msg => { const t = document.getElementById('toast'); t.textContent = msg; t.classList.add('show');
+    clearTimeout(t.h); t.h = setTimeout(() => t.classList.remove('show'), 2600); };
+}
+if ('serviceWorker' in navigator) 0;
+</script>
+<script>
+// DEMO ONLY: separate storage, 50 cards, 60 simulated days. Delete this file when done.
+async function seedDemo(force) {
+  if (!force && localStorage.getItem('demo-seeded')) return;
+  const D = [
+  ['Anatomy::Heart','Valve between left atrium and left ventricle?','Mitral valve'],
+  ['Anatomy::Heart','Valve between right atrium and right ventricle?','Tricuspid valve'],
+  ['Anatomy::Heart','Normal pacemaker of the heart?','Sinoatrial (SA) node'],
+  ['Anatomy::Heart','Which coronary artery usually supplies the SA node?','Right coronary artery'],
+  ['Anatomy::Heart','Layers of the heart wall, inside to outside?','Endocardium, myocardium, epicardium'],
+  ['Anatomy::Nerves','Longest nerve in the body?','Sciatic nerve'],
+  ['Anatomy::Nerves','Nerve injured in "wrist drop"?','Radial nerve'],
+  ['Anatomy::Nerves','Cranial nerve X?','Vagus nerve'],
+  ['Anatomy::Nerves','Nerve compressed in carpal tunnel syndrome?','Median nerve'],
+  ['Anatomy::Nerves','Main motor nerve of the diaphragm?','Phrenic nerve (C3–C5)'],
+  ['Anatomy::Bones','Most commonly fractured carpal bone?','Scaphoid'],
+  ['Anatomy::Bones','Number of bones in the adult skeleton?','206'],
+  ['Anatomy::Bones','Smallest bone in the body?','Stapes'],
+  ['Anatomy::Bones','Bone that articulates with the head of the femur?','Hip bone (acetabulum)'],
+  ['Physiology::Cardio','Normal adult resting heart rate?','60–100 bpm'],
+  ['Physiology::Cardio','Cardiac output formula?','Heart rate × stroke volume'],
+  ['Physiology::Cardio','Normal ejection fraction (approx.)?','About 55–70%'],
+  ['Physiology::Cardio','What does the Frank–Starling law describe?','More filling (preload) → stronger contraction'],
+  ['Physiology::Renal','Functional unit of the kidney?','Nephron'],
+  ['Physiology::Renal','Where does most sodium reabsorption happen?','Proximal convoluted tubule'],
+  ['Physiology::Renal','Hormone that increases water reabsorption in the collecting duct?','ADH (vasopressin)'],
+  ['Physiology::Renal','Normal GFR in a healthy adult (approx.)?','About 90–120 mL/min'],
+  ['Physiology::Respiratory','Main stimulus for breathing in healthy people?','Rising CO₂ (H⁺) in the blood'],
+  ['Physiology::Respiratory','Cells that produce surfactant?','Type II pneumocytes'],
+  ['Physiology::Respiratory','Normal arterial pH range?','7.35–7.45'],
+  ['Pharmacology::Antidotes','Antidote for paracetamol overdose?','N-acetylcysteine'],
+  ['Pharmacology::Antidotes','Antidote for opioid overdose?','Naloxone'],
+  ['Pharmacology::Antidotes','Antidote for benzodiazepine overdose?','Flumazenil'],
+  ['Pharmacology::Antidotes','Reversal agent for heparin?','Protamine sulfate'],
+  ['Pharmacology::Antidotes','Reversal of warfarin (non-urgent)?','Vitamin K'],
+  ['Pharmacology::Antibiotics','Mechanism of penicillins?','Block bacterial cell-wall synthesis'],
+  ['Pharmacology::Antibiotics','Classic side effect of aminoglycosides?','Kidney damage and hearing loss'],
+  ['Pharmacology::Antibiotics','Why avoid tetracyclines in young children?','Tooth discoloration, bone effects'],
+  ['Pharmacology::Antibiotics','Drug of choice for MRSA (IV, classic answer)?','Vancomycin'],
+  ['Pharmacology::Diabetes','First-line drug for type 2 diabetes?','Metformin'],
+  ['Pharmacology::Diabetes','Serious rare side effect of metformin?','Lactic acidosis'],
+  ['Pharmacology::Diabetes','How do sulfonylureas work?','Stimulate insulin release from beta cells'],
+  ['Microbiology','Most common cause of community-acquired pneumonia?','Streptococcus pneumoniae'],
+  ['Microbiology','Gram stain colour of Gram-positive bacteria?','Purple / violet'],
+  ['Microbiology','Bacterium behind most stomach ulcers?','Helicobacter pylori'],
+  ['Microbiology','Most common cause of urinary tract infections?','Escherichia coli'],
+  ['Microbiology','Organism causing tuberculosis?','Mycobacterium tuberculosis'],
+  ['Clinical::Signs','Beck\'s triad points to…?','Cardiac tamponade'],
+  ['Clinical::Signs','Classic triad of meningitis?','Fever, neck stiffness, altered mental state'],
+  ['Clinical::Signs','Murphy\'s sign suggests…?','Acute cholecystitis'],
+  ['Clinical::Signs','McBurney\'s point tenderness suggests…?','Appendicitis'],
+  ['Clinical::Emergencies','Compression to breath ratio in adult CPR?','30:2'],
+  ['Clinical::Emergencies','First-line drug for anaphylaxis?','Adrenaline (epinephrine) IM'],
+  ['Clinical::Emergencies','ABCDE stands for?','Airway, Breathing, Circulation, Disability, Exposure'],
+  ['Clinical::Emergencies','Normal adult respiratory rate?','12–20 breaths per minute'],
+  ];
+  const realNow = Date.now; let T = realNow(); Date.now = () => T;
+  const start = dayStart(realNow()) - 60 * DAY, skip = new Set([4, 9, 10, 17, 23, 24, 25, 31, 38, 44]);
+  const list = D.map(([deck, q, a], i) => Object.assign(blank(), { q, a, deck, created: start + i, x: 'Demo card.' }));
+  const revs = [];
+  for (let day = 0; day <= 60; day++) {
+    if (skip.has(day)) continue;
+    const base = start + day * DAY, skill = 0.72 + 0.2 * day / 60; // she gets better over time
+    T = base + (6 + Math.random() * 10) * 3600e3; let newDone = 0;
+    for (let i = 0; i < 400; i++) {
+      const L = c => c.state === 'learn' || c.state === 'relearn';
+      let c = list.filter(c => L(c) && c.due <= T).sort((a, b) => a.due - b.due)[0]
+        || list.find(c => c.state === 'review' && c.due <= T)
+        || (newDone < 4 ? list.find(c => c.state === 'new') : null);
+      if (!c) { const l = list.filter(L).sort((a, b) => a.due - b.due)[0];
+        if (l && l.due < base + DAY - 2 * 3600e3) { T = l.due; continue; } break; }
+      if (c.state === 'new') newDone++;
+      const r = Math.random(), g = c.state === 'review'
+        ? (r > skill ? 0 : r < 0.12 ? 1 : r < 0.85 ? 2 : 3)
+        : (r < 0.25 ? 0 : r < 0.35 ? 1 : r < 0.9 ? 2 : 3);
+      const before = c.state, n = schedule(c, g);
+      if (n.state === 'review' && n.wait === undefined && n.ivl > 2) { n.ivl += Math.round((Math.random() * 2 - 1) * Math.max(1, n.ivl * 0.05)); n.due = dayStart() + n.ivl * DAY; }
+      delete n.wait; Object.assign(c, n); c.reps++;
+      revs.push({ id: crypto.randomUUID(), card: c.id, t: T, g, s: before, ivl: c.ivl, deck: c.deck });
+      T += 15000 + Math.random() * 30000;
+    }
+  }
+  Date.now = realNow;
+  list.forEach(c => c.updated = realNow());
+  for (const s of ['cards', 'revs']) await tx(s, 'readwrite', st => st.clear());
+  C = list; R = revs; await putMany('cards', list); await putMany('revs', revs);
+  localStorage.setItem('demo-seeded', '1');
+  home(); alert('Demo: 50 cards, 2 months of simulated studying');
+}
+(function wait() { if (document.getElementById('nav').hidden) return setTimeout(wait, 100); seedDemo(); })();
+</script>
+<div style="position:fixed;top:calc(env(safe-area-inset-top) + 10px);right:12px;z-index:6"><button onclick="seedDemo(true)" style="font-size:12px;min-height:34px;padding:6px 12px">Re-run demo</button></div>
+</body></html>
