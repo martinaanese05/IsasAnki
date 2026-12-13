@@ -97,7 +97,7 @@ function counts(filter) {
   const cs = live().filter(filter), ds = dayStart();
   const newToday = R.filter(r => r.t >= ds && r.s === 'new').length;
   return {
-    nw: Math.min(cs.filter(c => c.state === 'new').length, Math.max(0, settings.newPerDay - newToday)),
+    nw: Math.min(cs.filter(c => c.state === 'new').length, Math.max(0, settings.newPerDay + extraNew() - newToday)),
     lrn: cs.filter(c => (c.state === 'learn' || c.state === 'relearn') && c.due <= now() + 20 * MIN).length,
     due: cs.filter(c => c.state === 'review' && c.due <= now()).length,
     total: cs.length,
@@ -106,22 +106,36 @@ function counts(filter) {
 const cnt = k => `<small class="cnt">${k.nw ? `<span class="n">${k.nw} new</span>` : ''}${k.lrn ? `<span class="l">${k.lrn} learning</span>` : ''}${k.due ? `<span class="d">${k.due} due</span>` : ''}${k.total} card${k.total === 1 ? '' : 's'}</small>`;
 
 // ---------- home: choose what to study ----------
+const extraNew = () => +localStorage.getItem('extra' + dayKey(now())) || 0;
+function moreNew(n) { localStorage.setItem('extra' + dayKey(now()), extraNew() + n); mode = 'normal'; study(); }
+let mode = 'normal', practiceQ = [];
+function practice() { // study the selection now, without changing the schedule
+  practiceQ = live().filter(inSel).sort((a, b) => a.due - b.due).map(c => c.id);
+  mode = 'practice'; study();
+}
 function home() {
-  view = 'home'; cur = null;
+  view = 'home'; cur = null; mode = 'normal';
   const draw = node => Object.values(node.kids).sort((a, b) => a.name.localeCompare(b.name)).map(n => {
     const k = counts(c => c.deck === n.path || c.deck.startsWith(n.path + SEP));
-    return `<li><label><input type="checkbox" data-p="${esc(n.path)}" ${sel.has(n.path) ? 'checked' : ''} onchange="toggle(this)"> ${esc(n.name)}</label> ${cnt(k)}
-      ${Object.keys(n.kids).length ? `<ul>${draw(n)}</ul>` : ''}</li>`; }).join('');
+    const kids = Object.keys(n.kids).length, isOpen = opened.has(n.path);
+    return `<li><div class="node">${kids ? `<button class="chev${isOpen ? ' open' : ''}" data-p="${esc(n.path)}" onclick="fold(this)" aria-label="Show subsections">›</button>` : '<span class="chev-space"></span>'}
+      <label><input type="checkbox" data-p="${esc(n.path)}" ${sel.has(n.path) ? 'checked' : ''} onchange="toggle(this)"> ${esc(n.name)}</label></div>
+      <div class="node-cnt">${cnt(k)}</div>
+      ${kids && isOpen ? `<ul>${draw(n)}</ul>` : ''}</li>`; }).join('');
   const k = counts(inSel);
   const t = draw(tree());
   v.innerHTML = `<h2>Today's rounds</h2>
   <div class="panel"><p style="margin:0 0 6px">${sel.size ? 'Your selection' : 'Everything'}</p>${cnt(k)}
-  <p style="margin:14px 0 0"><button class="primary" onclick="study()">Start studying</button>
+  <p style="margin:14px 0 0">${k.nw + k.lrn + k.due ? '<button class="primary" onclick="study()">Start studying</button>' : ''}
+  ${k.total ? `<button class="${k.nw + k.lrn + k.due ? '' : 'primary'}" onclick="practice()">Practice anyway</button>` : ''}
   ${sel.size ? '<button onclick="sel.clear();keepSel();home()">Clear selection</button>' : ''}</p></div>
   <h4>Subjects</h4><p><small>Tick subjects or subsections to study only those. Nothing ticked means everything.</small></p>
   <div class="panel"><ul class="tree">${t || '<li class="soft">No cards yet. Add one, or import from Anki in More.</li>'}</ul></div>`;
 }
 function toggle(el) { const p = el.dataset.p; el.checked ? sel.add(p) : sel.delete(p); keepSel(); home(); }
+let opened = new Set(JSON.parse(localStorage.getItem((window.DB_NAME || '') + 'open') || '[]'));
+function fold(el) { const p = el.dataset.p; opened.has(p) ? opened.delete(p) : opened.add(p);
+  localStorage.setItem((window.DB_NAME || '') + 'open', JSON.stringify([...opened])); home(); }
 const keepSel = () => localStorage.setItem((window.DB_NAME || '') + 'sel', JSON.stringify([...sel]));
 
 // ---------- study ----------
@@ -136,16 +150,21 @@ function nextCard() {
   return ahead[0];
 }
 function study() {
-  view = 'study'; cur = nextCard(); shown = false;
+  view = 'study'; shown = false;
+  cur = mode === 'practice' ? C.find(c => c.id === practiceQ[0]) : nextCard();
   if (!cur) {
     const soon = live().filter(c => inSel(c) && (c.state === 'learn' || c.state === 'relearn')).sort((a, b) => a.due - b.due)[0];
-    v.innerHTML = `<div class="panel" style="text-align:center;padding:40px 20px"><h2>All caught up</h2>
-      <p class="soft">${soon ? `Your next learning card is back in ${fmt(soon.due - now())}.` : 'Nothing else is due here today. See you tomorrow.'}</p>
-      <button class="primary" onclick="home()">Back to subjects</button></div>`;
+    const newLeft = live().filter(c => inSel(c) && c.state === 'new').length;
+    v.innerHTML = `<div class="panel" style="text-align:center;padding:40px 20px"><h2>${mode === 'practice' ? 'Practice done' : 'All caught up'}</h2>
+      <p class="soft">${mode === 'practice' ? 'You went through every card in your selection.' : soon ? `Your next learning card is back in ${fmt(soon.due - now())}.` : 'Nothing is due here right now. You can still practise.'}</p>
+      <p><button class="primary" onclick="practice()">${mode === 'practice' ? 'Practice again' : 'Practice anyway'}</button></p>
+      ${newLeft && mode !== 'practice' ? `<p><button onclick="moreNew(10)">Learn ${Math.min(10, newLeft)} more new cards</button></p>` : ''}
+      <button onclick="home()">Back to subjects</button></div>`;
+    mode = 'normal';
     return;
   }
   const k = counts(inSel);
-  v.innerHTML = `<p style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap"><small>${esc(cur.deck.split(SEP).join(' › '))}</small>${cnt(k)}</p>
+  v.innerHTML = `<p style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap"><small>${esc(cur.deck.split(SEP).join(' › '))}</small>${mode === 'practice' ? `<small class="cnt"><span class="d">Practice</span>${practiceQ.length} left · doesn't change the schedule</small>` : cnt(k)}</p>
   <div id="card" onclick="flip()">${esc(cur.q).replace(/\n/g, '<br>')}${imgTag(cur.imgQ)}<br><small>tap to show answer</small></div><div id="btns"></div>
   <p style="text-align:center"><button onclick="edit('${cur.id}')">Edit card</button></p>`;
   fillImgs();
@@ -155,10 +174,17 @@ function flip() {
   const el = document.getElementById('card'); el.classList.add('flip'); setTimeout(() => {
   el.innerHTML = `${esc(cur.q).replace(/\n/g, '<br>')}${imgTag(cur.imgQ)}<hr><b>${esc(cur.a).replace(/\n/g, '<br>')}</b>${imgTag(cur.imgA)}${cur.x ? `<div class="x">${esc(cur.x)}</div>` : ''}`;
   fillImgs(); }, 240); setTimeout(() => el.classList.remove('flip'), 520);
+  if (mode === 'practice') { document.getElementById('btns').innerHTML =
+    `<button class="g0" onclick="grade(0)">Again<small>see it again</small></button><span></span><span></span><button class="g2" onclick="grade(2)">Got it<small>next card</small></button>`; return; }
   document.getElementById('btns').innerHTML = ['Again', 'Hard', 'Good', 'Easy'].map((t, g) =>
     `<button class="g${g}" onclick="grade(${g})">${t}<small>${label(cur, g)}</small></button>`).join('');
 }
 async function grade(g) {
+  if (mode === 'practice') {
+    const id = practiceQ.shift(); if (g === 0) practiceQ.splice(Math.min(practiceQ.length, 4), 0, id); // comes back a few cards later
+    const rev = { id: crypto.randomUUID(), card: cur.id, t: now(), g, s: 'practice', ivl: cur.ivl, deck: cur.deck, _dirty: 1 };
+    R.push(rev); await put('revs', rev); later(); return study();
+  }
   const before = cur.state, n = schedule(cur, g);
   if (n.state === 'review' && n.wait === undefined && n.ivl > 2) { // small random spread, like Anki
     n.ivl = Math.max(1, n.ivl + Math.round((Math.random() * 2 - 1) * Math.max(1, n.ivl * 0.05)));

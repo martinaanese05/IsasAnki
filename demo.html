@@ -80,7 +80,13 @@ label{cursor:pointer}
 ul{list-style:none;padding:0;margin:0}
 ul ul{padding-left:22px;border-left:1px solid var(--line);margin-left:10px}
 li{padding:9px 0}
-.tree>li{border-bottom:1px solid var(--line)}.tree>li:last-child{border:0}
+.tree>li{border-bottom:1px solid var(--line)}
+.node{display:flex;align-items:center;gap:4px}
+.chev{min-height:34px;width:34px;padding:0;margin:0;border:0;background:transparent;font-size:22px;line-height:1;color:var(--soft);transition:transform .3s var(--ease)}
+.chev.open{transform:rotate(90deg)}.chev-space{width:38px;flex:none}
+.node-cnt{padding-left:72px;margin-top:-4px}
+.tree ul{animation:rise .35s var(--ease)}
+.tree>li:last-child{border:0}
 .cnt span{font-weight:600;margin-right:6px}.cnt .n{color:var(--new)}.cnt .l{color:var(--lrn)}.cnt .d{color:var(--due)}
 .browse li{background:var(--paper);border:1px solid var(--line);border-radius:16px;padding:12px 14px;margin:8px 0;cursor:pointer;
   transition:transform .2s var(--ease),box-shadow .3s}
