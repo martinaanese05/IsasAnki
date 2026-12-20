@@ -33,7 +33,7 @@ const all = st => tx(st, 'readonly', s => s.getAll());
 const putMany = (st, list) => tx(st, 'readwrite', s => { list.forEach(x => s.put(x)); });
 
 let C = [], R = [], user = null, view = '', cur = null, shown = false;
-let settings = { newPerDay: 20 };
+let settings = { newPerDay: 20, steps: [1, 10] };
 let sel = new Set(JSON.parse(localStorage.getItem((window.DB_NAME || '') + 'sel') || '[]'));
 const live = () => C.filter(c => !c.deleted);
 const later = () => { clearTimeout(later.t); later.t = setTimeout(sync, 1500); };
@@ -58,9 +58,11 @@ const fmt = ms => { const m = ms / MIN; if (m < 60) return Math.max(1, Math.roun
   const d = m / 1440; if (d < 30) return Math.round(d) + 'd'; if (d < 365) return (d / 30).toFixed(1).replace('.0', '') + 'mo'; return (d / 365).toFixed(1).replace('.0', '') + 'y'; };
 
 // ---------- spaced repetition (Anki SM-2 defaults) ----------
-const STEPS = [1, 10], RELEARN = [10]; // minutes
+const RELEARN = [10]; // minutes
+const steps = () => (settings.steps && settings.steps.length ? settings.steps : [1, 10]);
 function schedule(c, g) { // g: 0 Again, 1 Hard, 2 Good, 3 Easy → returns new fields
-  const n = { state: c.state, step: c.step, ease: c.ease, ivl: c.ivl, lapses: c.lapses };
+  const n = { state: c.state, step: c.step, ease: c.ease, ivl: c.ivl, lapses: c.lapses }, STEPS = steps();
+  if (n.step >= STEPS.length) n.step = STEPS.length - 1;
   let wait; // ms from now, for learning steps
   if (n.state === 'new' || n.state === 'learn') {
     if (g === 0) { n.state = 'learn'; n.step = 0; wait = STEPS[0] * MIN; }
@@ -83,7 +85,7 @@ function schedule(c, g) { // g: 0 Again, 1 Hard, 2 Good, 3 Easy → returns new 
   n.due = wait !== undefined ? now() + wait : dayStart() + n.ivl * DAY;
   return n;
 }
-const label = (c, g) => { const n = schedule(c, g); return fmt(n.wait ?? n.ivl * DAY); };
+const label = (c, g) => { const n = schedule(c, g); return n.wait !== undefined ? '<' + fmt(n.wait) : fmt(n.ivl * DAY); };
 
 // ---------- subjects / subsections ----------
 const inSel = c => !sel.size || [...sel].some(p => c.deck === p || c.deck.startsWith(p + SEP));
@@ -98,7 +100,7 @@ function counts(filter) {
   const newToday = R.filter(r => r.t >= ds && r.s === 'new').length;
   return {
     nw: Math.min(cs.filter(c => c.state === 'new').length, Math.max(0, settings.newPerDay + extraNew() - newToday)),
-    lrn: cs.filter(c => (c.state === 'learn' || c.state === 'relearn') && c.due <= now() + 20 * MIN).length,
+    lrn: cs.filter(c => (c.state === 'learn' || c.state === 'relearn') && c.due <= now()).length,
     due: cs.filter(c => c.state === 'review' && c.due <= now()).length,
     total: cs.length,
   };
@@ -146,8 +148,7 @@ function nextCard() {
   const rev = cs.filter(c => c.state === 'review' && c.due <= t);
   if (rev.length) return rev[Math.floor(Math.random() * rev.length)];
   if (counts(inSel).nw) return cs.filter(c => c.state === 'new').sort((a, b) => (a.created || 0) - (b.created || 0))[0];
-  const ahead = cs.filter(c => (c.state === 'learn' || c.state === 'relearn') && c.due <= t + 20 * MIN).sort((a, b) => a.due - b.due);
-  return ahead[0];
+  return null;
 }
 function study() {
   view = 'study'; shown = false;
@@ -161,12 +162,12 @@ function study() {
       ${newLeft && mode !== 'practice' ? `<p><button onclick="moreNew(10)">Learn ${Math.min(10, newLeft)} more new cards</button></p>` : ''}
       <button onclick="home()">Back to subjects</button></div>`;
     mode = 'normal';
+    clearTimeout(study.t); if (soon && soon.due - now() < 30 * MIN) study.t = setTimeout(() => { if (view === 'study') study(); }, soon.due - now() + 500); // comes back by itself
     return;
   }
   const k = counts(inSel);
-  v.innerHTML = `<p style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap"><small>${esc(cur.deck.split(SEP).join(' › '))}</small>${mode === 'practice' ? `<small class="cnt"><span class="d">Practice</span>${practiceQ.length} left · doesn't change the schedule</small>` : cnt(k)}</p>
-  <div id="card" onclick="flip()">${esc(cur.q).replace(/\n/g, '<br>')}${imgTag(cur.imgQ)}<br><small>tap to show answer</small></div><div id="btns"></div>
-  <p style="text-align:center"><button onclick="edit('${cur.id}')">Edit card</button></p>`;
+  v.innerHTML = `<p style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap"><small>${esc(cur.deck.split(SEP).join(' › '))} · <a href="#" onclick="edit('${cur.id}');return false" style="color:var(--soft)">edit</a></small>${mode === 'practice' ? `<small class="cnt"><span class="d">Practice</span>${practiceQ.length} left · doesn't change the schedule</small>` : cnt(k)}</p>
+  <div id="card" onclick="flip()">${esc(cur.q).replace(/\n/g, '<br>')}${imgTag(cur.imgQ)}<br><small>tap to show answer</small></div><div id="btns"></div>`;
   fillImgs();
 }
 function flip() {
@@ -345,7 +346,9 @@ function more() {
   <input type="file" accept=".apkg,.colpkg" onchange="ankiImport(this)"><p id="ai" class="soft"></p></div>
   <div class="panel"><h4 style="margin-top:0">Import text</h4><small>One card per line: question ; answer ; explanation ; Subject::Subsection (tabs also work)</small>
   <textarea id="imp" rows="5"></textarea><button onclick="bulk()">Import text</button></div>
-  <div class="panel"><h4 style="margin-top:0">Study settings</h4><label>New cards per day <input id="npd" type="number" min="0" value="${settings.newPerDay}" style="width:100px" onchange="settings.newPerDay=+this.value||0;put('meta',settings,'settings');alert('Saved')"></label></div>
+  <div class="panel"><h4 style="margin-top:0">Study settings</h4><label>New cards per day <input id="npd" type="number" min="0" value="${settings.newPerDay}" style="width:100px" onchange="settings.newPerDay=+this.value||0;put('meta',settings,'settings');alert('Saved')"></label>
+  <label style="display:block;margin-top:12px">Learning steps in minutes <small>(Anki default: 1 10)</small>
+  <input value="${settings.steps.join(' ')}" onchange="const s=this.value.split(/[ ,]+/).map(Number).filter(x=>x>0);if(!s.length)return alert('Enter at least one number');settings.steps=s;put('meta',settings,'settings');alert('Saved')"></label></div>
   <div class="panel"><h4 style="margin-top:0">Backup</h4><small>Text only, no pictures.</small><p><button onclick="exportJson()">Export backup</button></p>
   <small>Restore from a backup file</small><input type="file" accept=".json" onchange="importJson(this)"></div>
   ${SYNC ? `<div class="panel"><h4 style="margin-top:0">Account</h4><p>${esc(user && user.email)}</p><button onclick="sync()">Sync now</button><button onclick="logout()">Sign out</button></div>` : ''}`;
