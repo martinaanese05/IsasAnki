@@ -40,17 +40,20 @@ async function parseAnki(buf, { JSZip, SQL, fzstd }) {
   for (const [id, flds, tags] of rows('select id, flds, tags from notes')) notes[id] = { f: String(flds).split('\x1f'), tags };
 
   // media map: legacy = JSON {"0":"a.jpg"}; new = protobuf list of entries (field 1 = name), file i = entry i
-  const media = {}, mraw = await bytes('media');
+  // pictures are only read from the file when a card needs them (whole-collection exports can be huge)
+  const where = {}, mraw = await bytes('media');
   if (mraw) {
     let names = {};
     try { names = JSON.parse(new TextDecoder().decode(mraw)); }
     catch { readProtoNames(mraw).forEach((n, i) => names[i] = n); }
-    for (const [k, n] of Object.entries(names)) { const b = await bytes(k); if (b) media[n] = b; }
+    for (const [k, n] of Object.entries(names)) where[n] = k;
   }
+  const media = async name => where[name] !== undefined ? bytes(where[name]) : null;
 
   const cards = [];
-  for (const [nid, did, ord, type, due, ivl, factor, reps, lapses] of
-       rows('select nid, did, ord, type, due, ivl, factor, reps, lapses from cards order by nid, ord')) {
+  for (let [nid, did, ord, type, due, ivl, factor, reps, lapses, odid, odue] of
+       rows('select nid, did, ord, type, due, ivl, factor, reps, lapses, odid, odue from cards order by nid, ord')) {
+    if (odid) { did = odid; if (odue) due = odue; } // card sitting in a filtered deck: use its home deck
     const n = notes[nid]; if (!n) continue;
     const f = n.f, joined = f.join(' ');
     let q, a, x;
@@ -71,7 +74,7 @@ async function parseAnki(buf, { JSZip, SQL, fzstd }) {
     if (card.q) cards.push(card);
   }
   db.close();
-  return { cards, media };
+  return { cards, media, decks: new Set(cards.map(c => c.deck)).size };
 }
 
 function cloze(t, n, hide) {
