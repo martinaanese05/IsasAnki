@@ -342,7 +342,8 @@ function more() {
   <small>Auto follows the day: blush morning, matcha day, golden evening, dark night.</small><p>${['auto', 'light', 'dark'].map(m =>
     `<button class="${m === th ? 'primary' : ''}" onclick="localStorage.setItem('theme','${m}');applyTheme();more()">${m[0].toUpperCase() + m.slice(1)}</button>`).join('')}</p></div>
   <div class="panel"><h4 style="margin-top:0">Import from Anki</h4>
-  <p><small>Works with a single deck (<b>.apkg</b>) or the whole collection (<b>.colpkg</b>). In Anki: File → Export…, choose the format, tick <b>Include scheduling information</b> and <b>Include media</b>. Big collections take a minute — keep the app open until it says Done.</small></p>
+  <p><small>Works with a single deck (<b>.apkg</b>), the whole collection (<b>.colpkg</b>), or a <b>.zip</b> with one of those inside — no need to unzip. In Anki: File → Export…, choose the format, tick <b>Include scheduling information</b> and <b>Include media</b>. Big collections take a minute — keep the app open until it says Done.</small></p>
+  <label style="display:block;margin:6px 0"><input type="checkbox" id="ankiPics" checked> Import pictures too <small>(untick if the phone runs out of space)</small></label>
   <input type="file" onchange="ankiImport(this)"><p id="ai" class="soft"></p></div>
   <div class="panel"><h4 style="margin-top:0">Import text</h4><small>One card per line: question ; answer ; explanation ; Subject::Subsection (tabs also work)</small>
   <textarea id="imp" rows="5"></textarea><button onclick="bulk()">Import text</button></div>
@@ -356,32 +357,35 @@ function more() {
 async function ankiImport(inp) {
   const out = document.getElementById('ai'), file = inp.files[0]; if (!file) return;
   const tick = () => new Promise(r => setTimeout(r)); // let the screen update during long imports
-  const mb = (file.size / 1048576).toFixed(0);
+  let n = 0, skipped = 0, pics = 0, batch = [];
+  const mb = (file.size / 1048576).toFixed(0), withPics = document.getElementById('ankiPics').checked;
   try {
     out.textContent = `Opening ${file.name} (${mb} MB)… this can take a minute for a whole collection.`; await tick();
     const { cards, media, decks } = await readAnki(file);
     out.textContent = `Found ${cards.length} cards in ${decks} decks. Importing…`; await tick();
     const have = new Set(live().map(c => c.deck + '|' + c.q + '|' + c.a));
-    let n = 0, skipped = 0, pics = 0, batch = [];
+    n = 0; skipped = 0; pics = 0; batch = [];
     const base = now();
     for (const k of cards) {
       const key = k.deck + '|' + k.q + '|' + k.a;
       if (have.has(key)) { skipped++; continue; } have.add(key);
       const c = Object.assign(blank(), { q: k.q, a: k.a, x: k.x, deck: k.deck, state: k.state, ivl: k.ivl, ease: k.ease,
         reps: k.reps, lapses: k.lapses, due: k.due, created: base + n }); // keeps Anki's order for new cards
-      for (const [f, name] of [['imgQ', k.imgQ], ['imgA', k.imgA]]) if (name) {
+      if (withPics) for (const [f, name] of [['imgQ', k.imgQ], ['imgA', k.imgA]]) if (name) {
         const raw = await media(name);
         if (raw) { const b = await shrink(new Blob([raw])); if (b) { c[f] = imgPath(c); await put('imgs', b, c[f]); (c._up ||= []).push(c[f]); pics++; } }
       }
       c.updated = now(); c._dirty = 1; C.push(c); batch.push(c); n++;
-      if (batch.length === 500) { await putMany('cards', batch); batch = []; out.textContent = `Importing… ${n} of ${cards.length} cards, ${pics} pictures`; await tick(); }
+      if (batch.length === 500 || (withPics && pics && pics % 50 === 0 && batch.length)) { await putMany('cards', batch); batch = []; out.textContent = `Importing… ${n} of ${cards.length} cards, ${pics} pictures`; await tick(); }
     }
     await putMany('cards', batch); later();
     out.textContent = `Done: ${n} cards with ${pics} pictures${skipped ? ` (${skipped} already here, skipped)` : ''}.`;
     alert(`Imported ${n} cards`);
   } catch (e) {
-    out.textContent = 'Import failed: ' + (e.message || e) + (file.size > 300 * 1048576
-      ? '. The file may be too big for this device — try importing it on the computer, or export one deck at a time from Anki.'
+    if (batch && batch.length) await putMany('cards', batch).catch(() => {});
+    out.textContent = /quota|space/i.test(String(e.name) + e.message) ? 'The phone ran out of storage for this app. Cards imported so far are saved — try again with "Import pictures too" unticked.'
+      : 'Import failed: ' + (e.message || e) + (file.size > 300 * 1048576
+      ? '. If the file is in iCloud or another app, save it to the iPhone first (Files → On My iPhone) and pick it from there.'
       : '. If it is a new Anki version, try exporting again with "Support older Anki versions" ticked.');
   }
 }

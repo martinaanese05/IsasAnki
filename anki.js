@@ -1,30 +1,86 @@
 // Reads an Anki export (.apkg / .colpkg) in the browser.
 // Libraries are only downloaded when she actually imports something.
+// Reads an Anki export (.apkg deck / .colpkg whole collection) in the browser.
+// The file is read piece by piece, so even multi-GB collections work without loading everything into memory.
 const ANKI_LIBS = {
-  zip: 'https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js',
   sql: 'https://cdn.jsdelivr.net/npm/sql.js@1.10.3/dist/sql-wasm.js',
   zstd: 'https://cdn.jsdelivr.net/npm/fzstd@0.1.1/umd/index.js',
 };
 const loadScript = src => new Promise((res, rej) => {
   if (document.querySelector(`script[src="${src}"]`)) return res();
-  const s = document.createElement('script'); s.src = src; s.onload = res; s.onerror = () => rej(new Error('Could not load ' + src)); document.head.appendChild(s);
+  const s = document.createElement('script'); s.src = src; s.onload = res; s.onerror = () => rej(new Error('Could not load ' + src + ' (are you online?)')); document.head.appendChild(s);
 });
 
 async function readAnki(file) {
   await Promise.all(Object.values(ANKI_LIBS).map(loadScript));
   const SQL = await initSqlJs({ locateFile: f => 'https://cdn.jsdelivr.net/npm/sql.js@1.10.3/dist/' + f });
-  return parseAnki(await file.arrayBuffer(), { JSZip, SQL, fzstd });
+  return parseAnki(await openAnkiZip(file), { SQL, fzstd });
+}
+async function openAnkiZip(file) {
+  let zip = await openZip(file);
+  // a normal .zip that has the Anki export inside it: open the inner file without unzipping
+  if (!['collection.anki21b', 'collection.anki21', 'collection.anki2'].some(n => zip.has(n))) {
+    const inner = zip.names.filter(n => /\.(colpkg|apkg)$/i.test(n) && !n.startsWith('__MACOSX'));
+    if (!inner.length) throw new Error('No Anki file (.colpkg or .apkg) found inside this zip');
+    zip = await openZip(await zip.blob(inner[0]));
+  }
+  return zip;
 }
 
-// Pure parser (no DOM) → { cards: [...], media: {filename: Uint8Array} }
-async function parseAnki(buf, { JSZip, SQL, fzstd }) {
-  const zip = await JSZip.loadAsync(buf);
-  const isZstd = b => b.length > 4 && b[0] === 0x28 && b[1] === 0xb5 && b[2] === 0x2f && b[3] === 0xfd;
-  const unz = b => isZstd(b) ? fzstd.decompress(b) : b;
-  const bytes = async name => zip.file(name) ? unz(await zip.file(name).async('uint8array')) : null;
+// Minimal random-access ZIP reader (stored + deflate, ZIP64), using file.slice()
+async function openZip(file) {
+  const rd = async (a, b) => new DataView(await file.slice(a, b).arrayBuffer());
+  const tailStart = Math.max(0, file.size - 65600), tail = await rd(tailStart, file.size);
+  let e = -1;
+  for (let i = tail.byteLength - 22; i >= 0; i--) if (tail.getUint32(i, true) === 0x06054b50) { e = i; break; }
+  if (e < 0) throw new Error('This is not an Anki export (no zip structure found)');
+  const u64 = (dv, o) => dv.getUint32(o, true) + dv.getUint32(o + 4, true) * 2 ** 32;
+  let count = tail.getUint16(e + 10, true), cdSize = tail.getUint32(e + 12, true), cdOff = tail.getUint32(e + 16, true);
+  if (cdOff === 0xffffffff || count === 0xffff || cdSize === 0xffffffff) { // ZIP64
+    const z64 = u64(tail, e - 20 + 8), d = await rd(z64, z64 + 56);
+    count = u64(d, 32); cdSize = u64(d, 40); cdOff = u64(d, 48);
+  }
+  const cd = await rd(cdOff, cdOff + cdSize), entries = {}, dec = new TextDecoder();
+  for (let p = 0, k = 0; k < count && p < cd.byteLength; k++) {
+    if (cd.getUint32(p, true) !== 0x02014b50) break;
+    const method = cd.getUint16(p + 10, true), nl = cd.getUint16(p + 28, true), xl = cd.getUint16(p + 30, true), cl = cd.getUint16(p + 32, true);
+    let comp = cd.getUint32(p + 20, true), size = cd.getUint32(p + 24, true), off = cd.getUint32(p + 42, true);
+    const name = dec.decode(new Uint8Array(cd.buffer, cd.byteOffset + p + 46, nl));
+    for (let x = p + 46 + nl; x < p + 46 + nl + xl;) { // ZIP64 extra field
+      const id = cd.getUint16(x, true), len = cd.getUint16(x + 2, true);
+      if (id === 1) { let q = x + 4; if (size === 0xffffffff) { size = u64(cd, q); q += 8; } if (comp === 0xffffffff) { comp = u64(cd, q); q += 8; } if (off === 0xffffffff) off = u64(cd, q); }
+      x += 4 + len;
+    }
+    entries[name] = { method, comp, off };
+    p += 46 + nl + xl + cl;
+  }
+  const raw = async en => { const h = await rd(en.off, en.off + 30), start = en.off + 30 + h.getUint16(26, true) + h.getUint16(28, true);
+    return file.slice(start, start + en.comp); };
+  return {
+    has: n => n in entries,
+    names: Object.keys(entries),
+    async blob(n) { // an entry as a Blob (for a zip inside the zip), without loading it all into memory
+      const en = entries[n], b = await raw(en);
+      if (en.method === 0) return b;
+      return new Response(b.stream().pipeThrough(new DecompressionStream('deflate-raw'))).blob();
+    },
+    async read(n) {
+      const en = entries[n]; if (!en) return null;
+      const blob = await raw(en);
+      if (en.method === 0) return new Uint8Array(await blob.arrayBuffer());
+      if (en.method === 8) return new Uint8Array(await new Response(blob.stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer());
+      throw new Error('Unsupported compression in the Anki file');
+    },
+  };
+}
+
+// Parser (no DOM) → { cards, media(name) → bytes, decks }
+async function parseAnki(zip, { SQL, fzstd }) {
+  const isZstd = b => b && b.length > 4 && b[0] === 0x28 && b[1] === 0xb5 && b[2] === 0x2f && b[3] === 0xfd;
+  const bytes = async name => { const b = await zip.read(name); return isZstd(b) ? fzstd.decompress(b) : b; };
 
   const colBytes = await bytes('collection.anki21b') || await bytes('collection.anki21') || await bytes('collection.anki2');
-  if (!colBytes) throw new Error('This file has no Anki collection inside.');
+  if (!colBytes) throw new Error('This file has no Anki collection inside');
   const db = new SQL.Database(colBytes);
   const rows = (q) => { const r = db.exec(q)[0]; return r ? r.values : []; };
 
@@ -108,4 +164,4 @@ function readProtoNames(b) {
   }
   return out;
 }
-if (typeof module !== 'undefined') module.exports = { parseAnki };
+if (typeof module !== 'undefined') module.exports = { parseAnki, openZip, openAnkiZip };
